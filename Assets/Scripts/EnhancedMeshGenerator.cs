@@ -14,6 +14,9 @@ public class EnhancedMeshGenerator : MonoBehaviour
     [Header("Player")]
     public float movementSpeed = 5f;
     public float gravity = 9.8f;
+    public float jumpForce = 14f;
+    public float riseGravityMultiplier = 2.0f;
+    public float fallGravityMultiplier = 0.5f;
 
     [Header("Camera")]
     public PlayerCameraFollow cameraFollow;
@@ -49,7 +52,7 @@ public class EnhancedMeshGenerator : MonoBehaviour
         world.CreateGround(new Vector3(0, groundY, constantZPosition), groundWidth, groundDepth);
         world.SpawnRandomBoxes(instanceCount - 2, new Vector2(minX, maxX), new Vector2(minY, maxY), constantZPosition);
 
-        player = new PlayerController(world, cameraFollow, playerStart, movementSpeed, gravity);
+        player = new PlayerController(world, cameraFollow, playerStart, movementSpeed, gravity, jumpForce, riseGravityMultiplier, fallGravityMultiplier);
     }
 
     void Update()
