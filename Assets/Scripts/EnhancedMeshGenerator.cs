@@ -1,7 +1,7 @@
 using UnityEngine;
 
-// Only job: read Inspector settings, build the pieces (mesh, world, player, renderer),
-// and drive them from Start()/Update(). See GameplaySystems_README.md for how they fit together.
+// Reads Inspector settings, builds the pieces (meshes, world, player, renderers),
+// and drives them from Start()/Update().
 public class EnhancedMeshGenerator : MonoBehaviour
 {
     [Header("Rendering")]
@@ -10,6 +10,12 @@ public class EnhancedMeshGenerator : MonoBehaviour
     public float width = 1f;
     public float height = 1f;
     public float depth = 1f;
+
+    [Header("Powerups (Spheres)")]
+    public float sphereRadius = 0.5f;
+    public Material fireballMaterial;
+    public Material extraLifeMaterial;
+    public Material invincibilityMaterial;
 
     [Header("Player")]
     public float movementSpeed = 5f;
@@ -22,7 +28,7 @@ public class EnhancedMeshGenerator : MonoBehaviour
     public PlayerCameraFollow cameraFollow;
 
     [Header("World Layout")]
-    [Tooltip("Player, ground, and random boxes all share this Z so the scene stays on one plane.")]
+    [Tooltip("Player, ground, and entities all share this Z so the scene stays on one plane.")]
     public float constantZPosition = 0f;
     public float minX = -50f;
     public float maxX = 50f;
@@ -37,28 +43,62 @@ public class EnhancedMeshGenerator : MonoBehaviour
     private BoxWorld world;
     private PlayerController player;
     private InstancedBoxRenderer boxRenderer;
+    private InstancedBoxRenderer fireballPowerupRenderer;
+    private InstancedBoxRenderer extraLifeRenderer;
+    private InstancedBoxRenderer invincibilityRenderer;
+    private InstancedBoxRenderer activeFireballRenderer;
 
     void Start()
     {
+        CollisionManager.Instance.Clear();
         SetupCamera();
 
-        Mesh mesh = CubeMeshBuilder.Build(width, height, depth);
-        boxRenderer = new InstancedBoxRenderer(mesh, material);
+        Mesh cubeMesh = CubeMeshBuilder.Build(width, height, depth);
+        boxRenderer = new InstancedBoxRenderer(cubeMesh, material);
+
+        Mesh sphereMesh = SphereMeshBuilder.Build(sphereRadius);
+        Material fbMat = fireballMaterial != null ? fireballMaterial : material;
+        Material lifeMat = extraLifeMaterial != null ? extraLifeMaterial : material;
+        Material invMat = invincibilityMaterial != null ? invincibilityMaterial : material;
+
+        fireballPowerupRenderer = new InstancedBoxRenderer(sphereMesh, fbMat);
+        extraLifeRenderer = new InstancedBoxRenderer(sphereMesh, lifeMat);
+        invincibilityRenderer = new InstancedBoxRenderer(sphereMesh, invMat);
+        activeFireballRenderer = new InstancedBoxRenderer(sphereMesh, fbMat);
 
         world = new BoxWorld(width, height, depth);
 
-        Vector3 playerStart = new Vector3(0, 10, constantZPosition);
+        Vector3 playerStart = new Vector3(0f, groundY + 5f, constantZPosition);
         world.CreatePlayer(playerStart);
-        world.CreateGround(new Vector3(0, groundY, constantZPosition), groundWidth, groundDepth);
-        world.SpawnRandomBoxes(instanceCount - 2, new Vector2(minX, maxX), new Vector2(minY, maxY), constantZPosition);
+        world.CreateGround(new Vector3(0f, groundY, constantZPosition), groundWidth, groundDepth);
 
-        player = new PlayerController(world, cameraFollow, playerStart, movementSpeed, gravity, jumpForce, riseGravityMultiplier, fallGravityMultiplier);
+        // Spawn one of each sphere powerup on the ground to test pickup + shooting
+        world.AddPowerup(new Vector3(-4f, groundY + 1.2f, constantZPosition), PowerupType.Fireball);
+        world.AddPowerup(new Vector3(4f, groundY + 1.2f, constantZPosition), PowerupType.ExtraLife);
+        world.AddPowerup(new Vector3(8f, groundY + 1.2f, constantZPosition), PowerupType.Invincibility);
+
+        player = new PlayerController(
+            world,
+            cameraFollow,
+            playerStart,
+            movementSpeed,
+            gravity,
+            jumpForce,
+            riseGravityMultiplier,
+            fallGravityMultiplier);
     }
 
     void Update()
     {
-        player.Tick(Time.deltaTime);
+        float dt = Time.deltaTime;
+        player.Tick(dt);
+        world.TickFireballs(dt);
+
         boxRenderer.Render(world.Matrices);
+        fireballPowerupRenderer.Render(world.FireballPowerupMatrices);
+        extraLifeRenderer.Render(world.ExtraLifeMatrices);
+        invincibilityRenderer.Render(world.InvincibilityMatrices);
+        activeFireballRenderer.Render(world.ActiveFireballMatrices);
     }
 
     private void SetupCamera()
@@ -76,14 +116,13 @@ public class EnhancedMeshGenerator : MonoBehaviour
         }
         else
         {
-            // No camera in the scene yet — create one so the sample still runs.
             GameObject cameraObj = new GameObject("PlayerCamera");
             Camera cam = cameraObj.AddComponent<Camera>();
             cameraFollow = cameraObj.AddComponent<PlayerCameraFollow>();
             cam.tag = "MainCamera";
         }
 
-        cameraFollow.offset = new Vector3(0, 0, -15);
+        cameraFollow.offset = new Vector3(0f, 2f, -15f);
         cameraFollow.smoothSpeed = 0.1f;
     }
 

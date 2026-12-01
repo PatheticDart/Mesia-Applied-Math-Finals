@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// Reads input, applies asymmetric jump gravity, halves air speed, and moves against CollisionManager.
+// Reads input, applies asymmetric gravity, moves the player, and handles powerup abilities.
 public class PlayerController
 {
     private readonly BoxWorld world;
@@ -14,6 +14,13 @@ public class PlayerController
     private Vector3 position;
     private Vector3 velocity;
     private bool isGrounded;
+
+    public int Lives { get; private set; } = 3;
+    public bool HasFireball { get; private set; }
+    public float InvincibilityTimer { get; private set; }
+    public bool IsInvincible => InvincibilityTimer > 0f;
+    public float FacingDirection { get; private set; } = 1f;
+    public Vector3 Position => position;
 
     public PlayerController(
         BoxWorld world,
@@ -37,10 +44,17 @@ public class PlayerController
 
     public void Tick(float deltaTime)
     {
+        if (InvincibilityTimer > 0f)
+        {
+            InvincibilityTimer -= deltaTime;
+        }
+
         HandleJump();
+        HandleFireball();
         ApplyGravity(deltaTime);
         MoveHorizontal(deltaTime);
         MoveVertical(deltaTime);
+        CheckInteractions();
 
         world.MovePlayer(position);
         cameraFollow?.SetPlayerPosition(position);
@@ -55,6 +69,15 @@ public class PlayerController
         }
     }
 
+    private void HandleFireball()
+    {
+        if (HasFireball && (Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.LeftControl)))
+        {
+            Vector3 spawnPos = position + new Vector3(FacingDirection * 0.9f, 0f, 0f);
+            world.SpawnFireball(spawnPos, FacingDirection);
+        }
+    }
+
     private void ApplyGravity(float deltaTime)
     {
         if (isGrounded)
@@ -64,7 +87,7 @@ public class PlayerController
             return;
         }
 
-        // Fast ascent (higher deceleration) vs. slow descent (lower downward acceleration).
+        // Fast going up (higher deceleration), slow going down (lower downward acceleration).
         float multiplier = velocity.y > 0f ? riseGravityMultiplier : fallGravityMultiplier;
         velocity.y -= gravity * multiplier * deltaTime;
     }
@@ -75,6 +98,12 @@ public class PlayerController
         if (Input.GetKey(KeyCode.A)) input -= 1f;
         if (Input.GetKey(KeyCode.D)) input += 1f;
 
+        if (input != 0f)
+        {
+            FacingDirection = input > 0f ? 1f : -1f;
+        }
+
+        // Air speed reduced in half.
         float currentSpeed = isGrounded ? speed : speed * 0.5f;
 
         Vector3 target = position;
@@ -103,8 +132,57 @@ public class PlayerController
         }
     }
 
+    private void CheckInteractions()
+    {
+        if (!CollisionManager.Instance.CheckCollision(world.PlayerId, position, out var hitIds))
+            return;
+
+        foreach (int hitId in hitIds)
+        {
+            ColliderTag tag = CollisionManager.Instance.GetTag(hitId);
+
+            if (tag == ColliderTag.Powerup)
+            {
+                PowerupEntity picked = world.Powerups.Find(p => p.Id == hitId);
+                if (picked != null)
+                {
+                    ApplyPowerup(picked.Type);
+                    world.RemovePowerup(picked);
+                }
+            }
+            else if (IsInvincible && (tag == ColliderTag.Enemy || tag == ColliderTag.Instakill))
+            {
+                CollisionManager.Instance.RemoveCollider(hitId);
+            }
+        }
+    }
+
+    private void ApplyPowerup(PowerupType type)
+    {
+        switch (type)
+        {
+            case PowerupType.Fireball:
+                HasFireball = true;
+                break;
+            case PowerupType.ExtraLife:
+                Lives++;
+                break;
+            case PowerupType.Invincibility:
+                InvincibilityTimer = 6f;
+                break;
+        }
+    }
+
     private bool IsBlocked(Vector3 proposedPosition)
     {
-        return CollisionManager.Instance.CheckCollision(world.PlayerId, proposedPosition, out _);
+        if (!CollisionManager.Instance.CheckCollision(world.PlayerId, proposedPosition, out var ids))
+            return false;
+
+        foreach (int id in ids)
+        {
+            if (CollisionManager.Instance.GetTag(id) == ColliderTag.Solid)
+                return true;
+        }
+        return false;
     }
 }

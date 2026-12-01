@@ -1,6 +1,16 @@
 using System.Collections.Generic;
 using UnityEngine;
 
+public enum ColliderTag
+{
+    Solid,
+    Powerup,
+    Fireball,
+    Enemy,
+    Instakill,
+    Goal
+}
+
 // A box with no rotation, described by a center and a size.
 public class AABBBounds
 {
@@ -11,12 +21,14 @@ public class AABBBounds
     public Vector3 Max { get; private set; }
     public int ID { get; private set; }
     public bool IsPlayer { get; private set; }
+    public ColliderTag Tag { get; private set; }
     public Matrix4x4 Matrix { get; set; }
 
-    public AABBBounds(Vector3 center, Vector3 size, int id, bool isPlayer = false)
+    public AABBBounds(Vector3 center, Vector3 size, int id, bool isPlayer = false, ColliderTag tag = ColliderTag.Solid)
     {
         ID = id;
         IsPlayer = isPlayer;
+        Tag = tag;
         UpdateBounds(center, size);
     }
 
@@ -61,10 +73,10 @@ public class CollisionManager : MonoBehaviour
     private readonly Dictionary<int, AABBBounds> _colliders = new Dictionary<int, AABBBounds>();
     private int nextID = 0;
 
-    public int RegisterCollider(Vector3 center, Vector3 size, bool isPlayer = false)
+    public int RegisterCollider(Vector3 center, Vector3 size, bool isPlayer = false, ColliderTag tag = ColliderTag.Solid)
     {
         int id = nextID++;
-        _colliders[id] = new AABBBounds(center, size, id, isPlayer);
+        _colliders[id] = new AABBBounds(center, size, id, isPlayer, tag);
         return id;
     }
 
@@ -79,6 +91,17 @@ public class CollisionManager : MonoBehaviour
     public void RemoveCollider(int id)
     {
         _colliders.Remove(id);
+    }
+
+    public void Clear()
+    {
+        _colliders.Clear();
+        nextID = 0;
+    }
+
+    public ColliderTag GetTag(int id)
+    {
+        return _colliders.TryGetValue(id, out AABBBounds bounds) ? bounds.Tag : ColliderTag.Solid;
     }
 
     public void UpdateMatrix(int id, Matrix4x4 matrix)

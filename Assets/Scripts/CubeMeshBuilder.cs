@@ -1,23 +1,28 @@
 using UnityEngine;
 
-// Only job: build a cube mesh. Nothing else needs to know how vertices/triangles/UVs work.
+// Only job: build a centered cube mesh. Nothing else needs to know how vertices/triangles/UVs work.
 public static class CubeMeshBuilder
 {
     public static Mesh Build(float width, float height, float depth)
     {
         Mesh mesh = new Mesh();
+        mesh.name = "ProceduralCube";
+
+        float hw = width * 0.5f;
+        float hh = height * 0.5f;
+        float hd = depth * 0.5f;
 
         Vector3[] vertices = new Vector3[8]
         {
-            new Vector3(0, 0, 0),
-            new Vector3(width, 0, 0),
-            new Vector3(width, 0, depth),
-            new Vector3(0, 0, depth),
+            new Vector3(-hw, -hh, -hd),
+            new Vector3( hw, -hh, -hd),
+            new Vector3( hw, -hh,  hd),
+            new Vector3(-hw, -hh,  hd),
 
-            new Vector3(0, height, 0),
-            new Vector3(width, height, 0),
-            new Vector3(width, height, depth),
-            new Vector3(0, height, depth)
+            new Vector3(-hw,  hh, -hd),
+            new Vector3( hw,  hh, -hd),
+            new Vector3( hw,  hh,  hd),
+            new Vector3(-hw,  hh,  hd)
         };
 
         int[] triangles = new int[36]
@@ -33,7 +38,7 @@ public static class CubeMeshBuilder
         Vector2[] uvs = new Vector2[8];
         for (int i = 0; i < 8; i++)
         {
-            uvs[i] = new Vector2(vertices[i].x / width, vertices[i].z / depth);
+            uvs[i] = new Vector2((vertices[i].x + hw) / width, (vertices[i].z + hd) / depth);
         }
 
         mesh.vertices = vertices;
