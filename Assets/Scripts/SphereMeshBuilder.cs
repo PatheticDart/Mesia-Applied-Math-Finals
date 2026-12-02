@@ -1,6 +1,5 @@
 using UnityEngine;
 
-// Only job: build a UV sphere mesh centered at the origin.
 public static class SphereMeshBuilder
 {
     public static Mesh Build(float radius = 0.5f, int segments = 20, int rings = 14)
@@ -17,7 +16,7 @@ public static class SphereMeshBuilder
         for (int r = 0; r <= rings; r++)
         {
             float v = (float)r / rings;
-            float phi = v * Mathf.PI; // 0 (top pole) to PI (bottom pole)
+            float phi = v * Mathf.PI;
 
             float y = Mathf.Cos(phi);
             float sinPhi = Mathf.Sin(phi);
@@ -25,7 +24,7 @@ public static class SphereMeshBuilder
             for (int s = 0; s <= segments; s++)
             {
                 float u = (float)s / segments;
-                float theta = u * Mathf.PI * 2f; // 0 to 2*PI around Y axis
+                float theta = u * Mathf.PI * 2f;
 
                 float x = sinPhi * Mathf.Cos(theta);
                 float z = sinPhi * Mathf.Sin(theta);

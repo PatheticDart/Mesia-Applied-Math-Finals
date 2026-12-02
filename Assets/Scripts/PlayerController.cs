@@ -1,6 +1,5 @@
 using UnityEngine;
 
-// Reads input, applies asymmetric gravity, moves the player, and handles powerup abilities.
 public class PlayerController
 {
     private readonly BoxWorld world;
@@ -10,12 +9,19 @@ public class PlayerController
     private readonly float jumpForce;
     private readonly float riseGravityMultiplier;
     private readonly float fallGravityMultiplier;
+    private readonly int enemyDamage;
 
+    private Vector3 currentRespawnPosition;
     private Vector3 position;
     private Vector3 velocity;
     private bool isGrounded;
+    private float damageCooldownTimer;
 
-    public int Lives { get; private set; } = 3;
+    public int MaxHP { get; private set; }
+    public int CurrentHP { get; private set; }
+    public int Lives { get; private set; }
+    public bool IsGameOver => Lives <= 0;
+    public bool HasWon { get; private set; }
     public bool HasFireball { get; private set; }
     public float InvincibilityTimer { get; private set; }
     public bool IsInvincible => InvincibilityTimer > 0f;
@@ -30,23 +36,44 @@ public class PlayerController
         float gravity,
         float jumpForce = 14f,
         float riseGravityMultiplier = 2.0f,
-        float fallGravityMultiplier = 0.5f)
+        float fallGravityMultiplier = 0.5f,
+        int maxHP = 100,
+        int enemyDamage = 25,
+        int startingLives = 3)
     {
         this.world = world;
         this.cameraFollow = cameraFollow;
+        this.currentRespawnPosition = startPosition;
         this.speed = speed;
         this.gravity = gravity;
         this.jumpForce = jumpForce;
         this.riseGravityMultiplier = riseGravityMultiplier;
         this.fallGravityMultiplier = fallGravityMultiplier;
+        this.enemyDamage = enemyDamage;
+
+        MaxHP = Mathf.Max(1, maxHP);
+        CurrentHP = MaxHP;
+        Lives = Mathf.Max(1, startingLives);
         position = startPosition;
     }
 
     public void Tick(float deltaTime)
     {
+        if (IsGameOver || HasWon)
+        {
+            world.MovePlayer(position);
+            cameraFollow?.SetPlayerPosition(position);
+            return;
+        }
+
         if (InvincibilityTimer > 0f)
         {
             InvincibilityTimer -= deltaTime;
+        }
+
+        if (damageCooldownTimer > 0f)
+        {
+            damageCooldownTimer -= deltaTime;
         }
 
         HandleJump();
@@ -71,7 +98,7 @@ public class PlayerController
 
     private void HandleFireball()
     {
-        if (HasFireball && (Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.LeftControl)))
+        if (HasFireball && (Input.GetKeyDown(KeyCode.Mouse0)))
         {
             Vector3 spawnPos = position + new Vector3(FacingDirection * 0.9f, 0f, 0f);
             world.SpawnFireball(spawnPos, FacingDirection);
@@ -82,12 +109,10 @@ public class PlayerController
     {
         if (isGrounded)
         {
-            // Small downward probe keeps floor contact true every frame instead of flickering.
             velocity.y = -0.1f;
             return;
         }
 
-        // Fast going up (higher deceleration), slow going down (lower downward acceleration).
         float multiplier = velocity.y > 0f ? riseGravityMultiplier : fallGravityMultiplier;
         velocity.y -= gravity * multiplier * deltaTime;
     }
@@ -103,7 +128,6 @@ public class PlayerController
             FacingDirection = input > 0f ? 1f : -1f;
         }
 
-        // Air speed reduced in half.
         float currentSpeed = isGrounded ? speed : speed * 0.5f;
 
         Vector3 target = position;
@@ -141,7 +165,22 @@ public class PlayerController
         {
             ColliderTag tag = CollisionManager.Instance.GetTag(hitId);
 
-            if (tag == ColliderTag.Powerup)
+            if (tag == ColliderTag.Goal)
+            {
+                HasWon = true;
+                velocity = Vector3.zero;
+                return;
+            }
+            else if (tag == ColliderTag.Checkpoint)
+            {
+                CheckpointEntity cp = world.Checkpoints.Find(c => c.Id == hitId);
+                if (cp != null && !cp.IsActivated)
+                {
+                    world.ActivateCheckpoint(cp);
+                    currentRespawnPosition = cp.Position;
+                }
+            }
+            else if (tag == ColliderTag.Powerup)
             {
                 PowerupEntity picked = world.Powerups.Find(p => p.Id == hitId);
                 if (picked != null)
@@ -150,10 +189,61 @@ public class PlayerController
                     world.RemovePowerup(picked);
                 }
             }
-            else if (IsInvincible && (tag == ColliderTag.Enemy || tag == ColliderTag.Instakill))
+            else if (tag == ColliderTag.Enemy)
             {
-                CollisionManager.Instance.RemoveCollider(hitId);
+                if (IsInvincible)
+                {
+                    world.RemoveEnemy(hitId);
+                }
+                else if (damageCooldownTimer <= 0f)
+                {
+                    TakeDamage(enemyDamage);
+                    return;
+                }
             }
+            else if (tag == ColliderTag.Instakill)
+            {
+                if (IsInvincible)
+                {
+                    world.RemoveInstakillHazard(hitId);
+                }
+                else
+                {
+                    LoseLife();
+                    return;
+                }
+            }
+        }
+    }
+
+    private void TakeDamage(int amount)
+    {
+        CurrentHP = Mathf.Max(0, CurrentHP - amount);
+        damageCooldownTimer = 1.2f;
+
+        if (CurrentHP <= 0)
+        {
+            LoseLife();
+        }
+    }
+
+    private void LoseLife()
+    {
+        Lives = Mathf.Max(0, Lives - 1);
+        InvincibilityTimer = 0f;
+
+        if (Lives > 0)
+        {
+            position = currentRespawnPosition;
+            velocity = Vector3.zero;
+            isGrounded = false;
+            CurrentHP = MaxHP;
+            damageCooldownTimer = 1.5f;
+        }
+        else
+        {
+            CurrentHP = 0;
+            velocity = Vector3.zero;
         }
     }
 

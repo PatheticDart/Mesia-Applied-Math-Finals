@@ -1,6 +1,5 @@
 using UnityEngine;
 
-// Only job: build a centered cube mesh. Nothing else needs to know how vertices/triangles/UVs work.
 public static class CubeMeshBuilder
 {
     public static Mesh Build(float width, float height, float depth)

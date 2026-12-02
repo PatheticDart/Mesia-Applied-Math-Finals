@@ -16,6 +16,35 @@ public class PowerupEntity
     public Matrix4x4 Matrix;
 }
 
+public class HazardEntity
+{
+    public int Id;
+    public Vector3 Position;
+    public Matrix4x4 Matrix;
+}
+
+public class CheckpointEntity
+{
+    public int Id;
+    public Vector3 Position;
+    public bool IsActivated;
+    public Matrix4x4 Matrix;
+}
+
+public class EnemyEntity
+{
+    public int Id;
+    public Vector3 Position;
+    public Vector3 Scale;
+    public float MinX;
+    public float MaxX;
+    public float Speed;
+    public float Direction;
+    public float PauseTimer;
+    public bool WasTouchingPlayer;
+    public Matrix4x4 Matrix;
+}
+
 public class FireballProjectile
 {
     public int Id;
@@ -27,12 +56,22 @@ public class FireballProjectile
     public Matrix4x4 Matrix;
 }
 
-// Holds every entity in the world, keeping render matrices and CollisionManager entries in sync.
 public class BoxWorld
 {
     public List<Matrix4x4> Matrices { get; } = new List<Matrix4x4>();
+    public List<Matrix4x4> PlayerMatrices { get; } = new List<Matrix4x4>();
+    public List<Matrix4x4> CubeObstacleMatrices { get; } = new List<Matrix4x4>();
+    public List<Matrix4x4> InstakillMatrices { get; } = new List<Matrix4x4>();
+    public List<Matrix4x4> EnemyMatrices { get; } = new List<Matrix4x4>();
+    public List<Matrix4x4> InactiveCheckpointMatrices { get; } = new List<Matrix4x4>();
+    public List<Matrix4x4> ActiveCheckpointMatrices { get; } = new List<Matrix4x4>();
+    public List<Matrix4x4> GoalMatrices { get; } = new List<Matrix4x4>();
+
     public int PlayerId { get; private set; } = -1;
 
+    public List<CheckpointEntity> Checkpoints { get; } = new List<CheckpointEntity>();
+    public List<EnemyEntity> Enemies { get; } = new List<EnemyEntity>();
+    public List<HazardEntity> InstakillHazards { get; } = new List<HazardEntity>();
     public List<PowerupEntity> Powerups { get; } = new List<PowerupEntity>();
     public List<FireballProjectile> Fireballs { get; } = new List<FireballProjectile>();
 
@@ -44,7 +83,6 @@ public class BoxWorld
     private readonly float width;
     private readonly float height;
     private readonly float depth;
-    private int playerMatrixIndex = -1;
 
     public BoxWorld(float width, float height, float depth)
     {
@@ -55,8 +93,12 @@ public class BoxWorld
 
     public void CreatePlayer(Vector3 position)
     {
-        PlayerId = AddBox(position, Quaternion.identity, Vector3.one, ScaledSize(Vector3.one), isPlayer: true, ColliderTag.Solid);
-        playerMatrixIndex = Matrices.Count - 1;
+        Vector3 colliderSize = ScaledSize(Vector3.one);
+        PlayerId = CollisionManager.Instance.RegisterCollider(position, colliderSize, isPlayer: true, tag: ColliderTag.Player);
+        Matrix4x4 matrix = Matrix4x4.TRS(position, Quaternion.identity, Vector3.one);
+        PlayerMatrices.Clear();
+        PlayerMatrices.Add(matrix);
+        CollisionManager.Instance.UpdateMatrix(PlayerId, matrix);
     }
 
     public void CreateGround(Vector3 position, float groundWidth, float groundDepth)
@@ -65,9 +107,170 @@ public class BoxWorld
         AddBox(position, Quaternion.identity, scale, ScaledSize(scale), isPlayer: false, ColliderTag.Solid);
     }
 
-    public void AddObstacle(Vector3 position, Vector3 scale)
+    public void AddCubeObstacle(Vector3 position, Vector3 scale)
     {
-        AddBox(position, Quaternion.identity, scale, ScaledSize(scale), isPlayer: false, ColliderTag.Solid);
+        Vector3 colliderSize = ScaledSize(scale);
+        int id = CollisionManager.Instance.RegisterCollider(position, colliderSize, isPlayer: false, tag: ColliderTag.Solid);
+        Matrix4x4 matrix = Matrix4x4.TRS(position, Quaternion.identity, scale);
+        CubeObstacleMatrices.Add(matrix);
+        CollisionManager.Instance.UpdateMatrix(id, matrix);
+    }
+
+    public void AddCheckpoint(Vector3 position, Vector3 scale)
+    {
+        Vector3 colliderSize = ScaledSize(scale);
+        int id = CollisionManager.Instance.RegisterCollider(position, colliderSize, isPlayer: false, tag: ColliderTag.Checkpoint);
+        Matrix4x4 matrix = Matrix4x4.TRS(position, Quaternion.identity, scale);
+        CollisionManager.Instance.UpdateMatrix(id, matrix);
+
+        Checkpoints.Add(new CheckpointEntity
+        {
+            Id = id,
+            Position = position,
+            IsActivated = false,
+            Matrix = matrix
+        });
+
+        RebuildCheckpointMatrices();
+    }
+
+    public void ActivateCheckpoint(CheckpointEntity checkpoint)
+    {
+        if (checkpoint == null || checkpoint.IsActivated) return;
+
+        checkpoint.IsActivated = true;
+        RebuildCheckpointMatrices();
+    }
+
+    public void AddGoal(Vector3 position, Vector3 scale)
+    {
+        Vector3 colliderSize = ScaledSize(scale);
+        int id = CollisionManager.Instance.RegisterCollider(position, colliderSize, isPlayer: false, tag: ColliderTag.Goal);
+        Matrix4x4 matrix = Matrix4x4.TRS(position, Quaternion.identity, scale);
+        GoalMatrices.Add(matrix);
+        CollisionManager.Instance.UpdateMatrix(id, matrix);
+    }
+
+    public void AddInstakillPyramid(Vector3 position, Vector3 scale)
+    {
+        Vector3 colliderSize = ScaledSize(scale);
+        int id = CollisionManager.Instance.RegisterCollider(position, colliderSize, isPlayer: false, tag: ColliderTag.Instakill);
+        Matrix4x4 matrix = Matrix4x4.TRS(position, Quaternion.identity, scale);
+        CollisionManager.Instance.UpdateMatrix(id, matrix);
+
+        InstakillHazards.Add(new HazardEntity
+        {
+            Id = id,
+            Position = position,
+            Matrix = matrix
+        });
+
+        RebuildInstakillMatrices();
+    }
+
+    public void RemoveInstakillHazard(int id)
+    {
+        HazardEntity hazard = InstakillHazards.Find(h => h.Id == id);
+        if (hazard != null)
+        {
+            CollisionManager.Instance.RemoveCollider(id);
+            InstakillHazards.Remove(hazard);
+            RebuildInstakillMatrices();
+        }
+    }
+
+    public void AddEnemy(Vector3 position, float patrolDistance, float speed = 3f, Vector3? scale = null)
+    {
+        Vector3 enemyScale = scale ?? Vector3.one;
+        Vector3 colliderSize = ScaledSize(enemyScale);
+        int id = CollisionManager.Instance.RegisterCollider(position, colliderSize, isPlayer: false, tag: ColliderTag.Enemy);
+        Matrix4x4 matrix = Matrix4x4.TRS(position, Quaternion.identity, enemyScale);
+        CollisionManager.Instance.UpdateMatrix(id, matrix);
+
+        Enemies.Add(new EnemyEntity
+        {
+            Id = id,
+            Position = position,
+            Scale = enemyScale,
+            MinX = position.x - Mathf.Abs(patrolDistance),
+            MaxX = position.x + Mathf.Abs(patrolDistance),
+            Speed = speed,
+            Direction = 1f,
+            PauseTimer = 0f,
+            WasTouchingPlayer = false,
+            Matrix = matrix
+        });
+
+        RebuildEnemyMatrices();
+    }
+
+    public void RemoveEnemy(int id)
+    {
+        EnemyEntity enemy = Enemies.Find(e => e.Id == id);
+        if (enemy != null)
+        {
+            CollisionManager.Instance.RemoveCollider(id);
+            Enemies.Remove(enemy);
+            RebuildEnemyMatrices();
+        }
+    }
+
+    public void TickEnemies(float deltaTime)
+    {
+        EnemyMatrices.Clear();
+
+        for (int i = 0; i < Enemies.Count; i++)
+        {
+            EnemyEntity enemy = Enemies[i];
+
+            if (enemy.PauseTimer > 0f)
+            {
+                enemy.PauseTimer -= deltaTime;
+                EnemyMatrices.Add(enemy.Matrix);
+                continue;
+            }
+
+            float nextX = enemy.Position.x + enemy.Direction * enemy.Speed * deltaTime;
+
+            if (nextX >= enemy.MaxX)
+            {
+                nextX = enemy.MaxX;
+                enemy.Direction = -1f;
+            }
+            else if (nextX <= enemy.MinX)
+            {
+                nextX = enemy.MinX;
+                enemy.Direction = 1f;
+            }
+
+            enemy.Position = new Vector3(nextX, enemy.Position.y, enemy.Position.z);
+            enemy.Matrix = Matrix4x4.TRS(enemy.Position, Quaternion.identity, enemy.Scale);
+
+            CollisionManager.Instance.UpdateCollider(enemy.Id, enemy.Position, ScaledSize(enemy.Scale));
+            CollisionManager.Instance.UpdateMatrix(enemy.Id, enemy.Matrix);
+
+            bool touchingPlayer = IsEnemyTouchingPlayer(enemy.Id, enemy.Position);
+            if (touchingPlayer && !enemy.WasTouchingPlayer)
+            {
+                enemy.PauseTimer = 1f;
+            }
+            enemy.WasTouchingPlayer = touchingPlayer;
+
+            EnemyMatrices.Add(enemy.Matrix);
+        }
+    }
+
+    private bool IsEnemyTouchingPlayer(int enemyId, Vector3 enemyPosition)
+    {
+        if (!CollisionManager.Instance.CheckCollision(enemyId, enemyPosition, out var hitIds))
+            return false;
+
+        foreach (int hitId in hitIds)
+        {
+            if (hitId == PlayerId || CollisionManager.Instance.GetTag(hitId) == ColliderTag.Player)
+                return true;
+        }
+        return false;
     }
 
     public void SpawnRandomBoxes(int count, Vector2 xRange, Vector2 yRange, float z)
@@ -85,11 +288,13 @@ public class BoxWorld
         AddBox(position, Quaternion.identity, scale, ScaledSize(scale), isPlayer: false, ColliderTag.Solid);
     }
 
-    // Called every frame by PlayerController to write the player's new position back.
     public void MovePlayer(Vector3 position)
     {
         Matrix4x4 matrix = Matrix4x4.TRS(position, Quaternion.identity, Vector3.one);
-        Matrices[playerMatrixIndex] = matrix;
+        if (PlayerMatrices.Count > 0)
+        {
+            PlayerMatrices[0] = matrix;
+        }
         CollisionManager.Instance.UpdateCollider(PlayerId, position, ScaledSize(Vector3.one));
         CollisionManager.Instance.UpdateMatrix(PlayerId, matrix);
     }
@@ -162,7 +367,7 @@ public class BoxWorld
                     }
                     else if (tag == ColliderTag.Enemy)
                     {
-                        CollisionManager.Instance.RemoveCollider(hitId);
+                        RemoveEnemy(hitId);
                         shouldDestroy = true;
                     }
                 }
@@ -181,6 +386,42 @@ public class BoxWorld
                 CollisionManager.Instance.UpdateMatrix(fb.Id, fb.Matrix);
                 ActiveFireballMatrices.Add(fb.Matrix);
             }
+        }
+    }
+
+    private void RebuildCheckpointMatrices()
+    {
+        InactiveCheckpointMatrices.Clear();
+        ActiveCheckpointMatrices.Clear();
+
+        foreach (var cp in Checkpoints)
+        {
+            if (cp.IsActivated)
+            {
+                ActiveCheckpointMatrices.Add(cp.Matrix);
+            }
+            else
+            {
+                InactiveCheckpointMatrices.Add(cp.Matrix);
+            }
+        }
+    }
+
+    private void RebuildEnemyMatrices()
+    {
+        EnemyMatrices.Clear();
+        foreach (var e in Enemies)
+        {
+            EnemyMatrices.Add(e.Matrix);
+        }
+    }
+
+    private void RebuildInstakillMatrices()
+    {
+        InstakillMatrices.Clear();
+        foreach (var h in InstakillHazards)
+        {
+            InstakillMatrices.Add(h.Matrix);
         }
     }
 

@@ -45,7 +45,5 @@ public class PlayerCameraFollow : MonoBehaviour
         }
 
         transform.position = Vector3.Lerp(transform.position, desiredPosition, smoothSpeed);
-
-        // transform.LookAt(playerPosition); // uncomment to rotate the camera toward the player
     }
 }

@@ -3,15 +3,16 @@ using UnityEngine;
 
 public enum ColliderTag
 {
+    Player,
     Solid,
     Powerup,
     Fireball,
     Enemy,
     Instakill,
+    Checkpoint,
     Goal
 }
 
-// A box with no rotation, described by a center and a size.
 public class AABBBounds
 {
     public Vector3 Center { get; private set; }
@@ -41,17 +42,14 @@ public class AABBBounds
         Max = center + Extents;
     }
 
-    // Two boxes overlap unless one is fully to one side of the other on some axis.
     public bool Intersects(AABBBounds other)
     {
-        return !(Max.x < other.Min.x || Min.x > other.Max.x ||
-                 Max.y < other.Min.y || Min.y > other.Max.y ||
-                 Max.z < other.Min.z || Min.z > other.Max.z);
+        return !(Max.x <= other.Min.x || Min.x >= other.Max.x ||
+                 Max.y <= other.Min.y || Min.y >= other.Max.y ||
+                 Max.z <= other.Min.z || Min.z >= other.Max.z);
     }
 }
 
-// Keeps every box's collider in one place so scripts can ask
-// "would I overlap anything at this position?" instead of using Unity physics.
 public class CollisionManager : MonoBehaviour
 {
     private static CollisionManager _instance;
@@ -112,7 +110,6 @@ public class CollisionManager : MonoBehaviour
         }
     }
 
-    // Checks box "id" against every other box as if it were at newCenter.
     public bool CheckCollision(int id, Vector3 newCenter, out List<int> collidingIds)
     {
         collidingIds = new List<int>();
